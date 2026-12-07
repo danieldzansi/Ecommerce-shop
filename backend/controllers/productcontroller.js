@@ -1,4 +1,4 @@
-import { v2 as cloudinary } from "cloudinary";
+import { uploadMulterFiles } from "../config/storage.js";
 import { db,pool } from "../db/index.js";
 import { products } from "../models/productModel.js";
 import { eq } from "drizzle-orm";
@@ -25,12 +25,7 @@ const addProduct = async (req, res) => {
       .filter((file) => /^image[1-4]$/.test(file.fieldname))
       .sort(sortByFieldName);
 
-    const imagesUrl = await Promise.all(
-      baseImages.map(async (img) => {
-        const result = await cloudinary.uploader.upload(img.path, { resource_type: "image" });
-        return result.secure_url;
-      })
-    );
+    const imagesUrl = await uploadMulterFiles(baseImages, req);
 
     const parsedSizes = sizes ? JSON.parse(sizes) : [];
     const parsedVariants = variants ? JSON.parse(variants) : [];
@@ -42,12 +37,7 @@ const addProduct = async (req, res) => {
             .filter((file) => file.fieldname.startsWith(`variant_${index}_image_`))
             .sort(sortByFieldName);
 
-          const variantImages = await Promise.all(
-            variantFiles.map(async (img) => {
-              const result = await cloudinary.uploader.upload(img.path, { resource_type: "image" });
-              return result.secure_url;
-            })
-          );
+          const variantImages = await uploadMulterFiles(variantFiles, req);
 
           return {
             colorName: String(variant.colorName || "").trim(),
@@ -134,14 +124,6 @@ const parseJsonField = (value, fallback) => {
   }
 };
 
-const uploadImageFiles = async (files) =>
-  Promise.all(
-    files.map(async (img) => {
-      const result = await cloudinary.uploader.upload(img.path, { resource_type: "image" });
-      return result.secure_url;
-    })
-  );
-
 const updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
@@ -190,7 +172,7 @@ const updateProduct = async (req, res) => {
     const baseImages = uploadedFiles
       .filter((file) => /^image[1-4]$/.test(file.fieldname))
       .sort(sortByFieldName);
-    const uploadedImageUrls = await uploadImageFiles(baseImages);
+    const uploadedImageUrls = await uploadMulterFiles(baseImages, req);
     const existingImages = parseJsonField(req.body.image, existingProduct.image);
     const nextImages = [
       ...(Array.isArray(existingImages) ? existingImages.filter(Boolean) : []),
@@ -198,6 +180,23 @@ const updateProduct = async (req, res) => {
     ];
     const parsedSizes = parseJsonField(sizes, []);
     const parsedVariants = parseJsonField(variants, []);
+
+    const nextVariants = Array.isArray(parsedVariants)
+      ? await Promise.all(
+          parsedVariants.map(async (variant, index) => {
+            const variantFiles = uploadedFiles
+              .filter((file) => file.fieldname.startsWith(`variant_${index}_image_`))
+              .sort(sortByFieldName);
+            const newVariantImages = await uploadMulterFiles(variantFiles, req);
+            return {
+              colorName: String(variant.colorName || "").trim(),
+              colorValue: String(variant.colorValue || "").trim(),
+              sizes: Array.isArray(variant.sizes) ? variant.sizes.filter(Boolean) : [],
+              images: [...(Array.isArray(variant.images) ? variant.images.filter(Boolean) : []), ...newVariantImages],
+            };
+          })
+        )
+      : [];
 
     if (nextImages.length === 0) {
       return res.status(400).json({ success: false, message: "Please keep or upload at least one product image" });
@@ -213,14 +212,7 @@ const updateProduct = async (req, res) => {
       onSale: isOnSale,
       bestseller: bestseller === true || bestseller === "true",
       sizes: Array.isArray(parsedSizes) ? parsedSizes.filter(Boolean) : [],
-      variants: Array.isArray(parsedVariants)
-        ? parsedVariants.map((variant) => ({
-            colorName: String(variant.colorName || "").trim(),
-            colorValue: String(variant.colorValue || "").trim(),
-            sizes: Array.isArray(variant.sizes) ? variant.sizes.filter(Boolean) : [],
-            images: Array.isArray(variant.images) ? variant.images.filter(Boolean) : [],
-          }))
-        : [],
+      variants: nextVariants,
       image: nextImages,
     };
 

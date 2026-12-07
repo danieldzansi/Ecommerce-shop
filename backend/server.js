@@ -3,7 +3,8 @@ import cors from "cors";
 import "dotenv/config";
 import paystackRoutes from "./routes/paystackroute.js";
 import { testConnection } from "./db/index.js";
-import connectCloudinary from "./config/cloudinary.js";
+import { connectStorage } from "./config/storage.js";
+import imageRouter from "./routes/imageroute.js";
 import adminRouter from "./routes/adminroute.js";
 import productRouter from "./routes/productroute.js";
 import orderRouter from "./routes/orderroute.js";
@@ -13,7 +14,10 @@ import giftCardRouter from "./routes/giftcardroute.js";
 const app = express();
 const port = process.env.PORT || 4000;
 
-connectCloudinary();
+connectStorage();
+
+// Railway sits behind a proxy; needed so req.protocol is "https".
+app.set("trust proxy", 1);
 
 app.use(express.json());
 
@@ -78,6 +82,7 @@ app.use("/api/product", productRouter);
 app.use("/api/orders", orderRouter);
 app.use("/api/newsletter", newsletterRouter);
 app.use("/api/gift-cards", giftCardRouter);
+app.use("/api/images", imageRouter);
 
 const start = async () => {
   try {
