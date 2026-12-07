@@ -41,6 +41,14 @@ const productCategoryGroups = [
   },
 ];
 
+const isDeadImage = (url) => typeof url === "string" && url.includes("res.cloudinary.com");
+
+const DeadImageBadge = () => (
+  <span className="absolute left-3 top-3 rounded-[8px] bg-rose-600 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm">
+    Missing – replace
+  </span>
+);
+
 const ProductDetails = ({ token }) => {
   const { id } = useParams();
   const [product, setProduct] = useState(null);
@@ -50,6 +58,8 @@ const ProductDetails = ({ token }) => {
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   const [newImages, setNewImages] = useState([false, false, false, false]);
+  // New colour images to upload, keyed by variant index: { 0: [File, File], 2: [File] }
+  const [newVariantImages, setNewVariantImages] = useState({});
 
   useEffect(() => {
     const loadProduct = async () => {
@@ -81,6 +91,33 @@ const ProductDetails = ({ token }) => {
     setDraft((current) => ({
       ...current,
       image: (current.image || []).filter((image) => image !== imageUrl),
+    }));
+  };
+
+  const removeVariantImage = (variantIndex, imageUrl) => {
+    setDraft((current) => ({
+      ...current,
+      variants: (current.variants || []).map((variant, index) =>
+        index === variantIndex
+          ? { ...variant, images: (variant.images || []).filter((image) => image !== imageUrl) }
+          : variant
+      ),
+    }));
+  };
+
+  const addVariantImages = (variantIndex, fileList) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+    setNewVariantImages((current) => ({
+      ...current,
+      [variantIndex]: [...(current[variantIndex] || []), ...files],
+    }));
+  };
+
+  const removeNewVariantImage = (variantIndex, fileIndex) => {
+    setNewVariantImages((current) => ({
+      ...current,
+      [variantIndex]: (current[variantIndex] || []).filter((_, index) => index !== fileIndex),
     }));
   };
 
@@ -123,6 +160,11 @@ const ProductDetails = ({ token }) => {
       imagesToUpload.forEach((image, index) => {
         formData.append(`image${index + 1}`, image);
       });
+      Object.entries(newVariantImages).forEach(([variantIndex, files]) => {
+        files.forEach((file, fileIndex) => {
+          formData.append(`variant_${variantIndex}_image_${fileIndex + 1}`, file);
+        });
+      });
 
       const response = await axios.put(
         `${backendUrl}/api/product/update/${id}`,
@@ -142,6 +184,7 @@ const ProductDetails = ({ token }) => {
       setProduct(response.data.product);
       setDraft(response.data.product);
       setNewImages([false, false, false, false]);
+      setNewVariantImages({});
       setEditing(false);
       toast.success("Product updated");
     } catch (err) {
@@ -186,6 +229,7 @@ const ProductDetails = ({ token }) => {
           onClick={() => {
             setDraft(product);
             setNewImages([false, false, false, false]);
+            setNewVariantImages({});
             setEditing((value) => !value);
           }}
           className="inline-flex items-center gap-2 rounded-[8px] bg-[#5A0019] px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-[#720022]"
@@ -315,6 +359,7 @@ const ProductDetails = ({ token }) => {
                           alt=""
                           className="aspect-square w-full rounded-[6px] object-cover"
                         />
+                        {isDeadImage(image) && <DeadImageBadge />}
                         <button
                           type="button"
                           onClick={() => removeExistingImage(image)}
@@ -355,6 +400,68 @@ const ProductDetails = ({ token }) => {
                     ))}
                   </div>
                 </div>
+                {(draft.variants || []).length > 0 && (
+                  <div>
+                    <p className="mb-2 text-sm font-semibold text-slate-700">Colour images</p>
+                    <div className="grid gap-4">
+                      {draft.variants.map((variant, variantIndex) => (
+                        <div
+                          key={`${variant.colorName}-${variantIndex}`}
+                          className="rounded-[8px] border border-slate-200 p-3"
+                        >
+                          <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700">
+                            <span
+                              className="h-4 w-4 rounded-full border border-slate-300"
+                              style={{ backgroundColor: variant.colorValue || "#ffffff" }}
+                            />
+                            {variant.colorName || "Colour"}
+                          </div>
+                          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                            {(variant.images || []).map((image) => (
+                              <div key={image} className="relative rounded-[8px] border border-slate-200 bg-slate-50 p-2">
+                                <img src={image} alt="" className="aspect-square w-full rounded-[6px] object-cover" />
+                                {isDeadImage(image) && <DeadImageBadge />}
+                                <button
+                                  type="button"
+                                  onClick={() => removeVariantImage(variantIndex, image)}
+                                  className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-[8px] bg-white px-2 py-1 text-xs font-bold text-rose-700 shadow-sm hover:bg-rose-50"
+                                >
+                                  <FiTrash2 />
+                                </button>
+                              </div>
+                            ))}
+                            {(newVariantImages[variantIndex] || []).map((file, fileIndex) => (
+                              <div key={`${file.name}-${fileIndex}`} className="relative rounded-[8px] border border-emerald-200 bg-emerald-50 p-2">
+                                <img src={URL.createObjectURL(file)} alt="" className="aspect-square w-full rounded-[6px] object-cover" />
+                                <button
+                                  type="button"
+                                  onClick={() => removeNewVariantImage(variantIndex, fileIndex)}
+                                  className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-[8px] bg-white px-2 py-1 text-xs font-bold text-rose-700 shadow-sm hover:bg-rose-50"
+                                >
+                                  <FiX />
+                                </button>
+                              </div>
+                            ))}
+                            <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-2 rounded-[8px] border border-dashed border-slate-300 bg-slate-50 p-3 text-center text-xs font-semibold text-slate-500 hover:border-[#5A0019]/50 hover:text-[#5A0019]">
+                              <input
+                                type="file"
+                                accept="image/*"
+                                multiple
+                                className="hidden"
+                                onChange={(e) => {
+                                  addVariantImages(variantIndex, e.target.files);
+                                  e.target.value = "";
+                                }}
+                              />
+                              <FiUpload className="h-5 w-5" />
+                              <span>Add colour images</span>
+                            </label>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={saveProduct}
