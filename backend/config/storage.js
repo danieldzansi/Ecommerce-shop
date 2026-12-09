@@ -47,8 +47,12 @@ export const connectStorage = () => {
 // Public base URL of this API, used to build stable image links stored in the DB.
 // Railway sets RAILWAY_PUBLIC_DOMAIN automatically; PUBLIC_API_URL overrides it.
 export const getPublicApiUrl = (req) => {
-  const explicit = env("PUBLIC_API_URL", "BACKEND_URL");
-  if (explicit) return explicit.replace(/\/$/, "");
+  const explicit = env("PUBLIC_API_URL", "BACKEND_URL")?.trim();
+  if (explicit) {
+    // Without a scheme, browsers treat the link as a relative path and the image breaks.
+    const withScheme = /^https?:\/\//i.test(explicit) ? explicit : `https://${explicit}`;
+    return withScheme.replace(/\/+$/, "");
+  }
   if (process.env.RAILWAY_PUBLIC_DOMAIN) return `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`;
   if (req) return `${req.protocol}://${req.get("host")}`;
   throw new Error("Cannot determine public API URL: set PUBLIC_API_URL.");
